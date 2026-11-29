@@ -2,17 +2,16 @@ package com.digino.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
-import android.view.View
 import android.widget.*
-import android.content.res.ColorStateList
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var appContainer: LinearLayout
+    private lateinit var notificationCard: TextView
 
     private val prefs by lazy {
         getSharedPreferences("launcher_settings", MODE_PRIVATE)
@@ -35,30 +35,12 @@ class MainActivity : Activity() {
     private var currentTheme = "dark"
 
     private val themes = mapOf(
-        "dark" to Pair(
-            Color.rgb(10, 14, 25),
-            Color.WHITE
-        ),
-        "light" to Pair(
-            Color.rgb(242, 244, 249),
-            Color.rgb(25, 30, 45)
-        ),
-        "blue" to Pair(
-            Color.rgb(5, 25, 55),
-            Color.WHITE
-        ),
-        "purple" to Pair(
-            Color.rgb(35, 15, 55),
-            Color.WHITE
-        ),
-        "green" to Pair(
-            Color.rgb(8, 45, 35),
-            Color.WHITE
-        ),
-        "orange" to Pair(
-            Color.rgb(65, 30, 8),
-            Color.WHITE
-        )
+        "dark" to Pair(Color.rgb(10, 14, 25), Color.WHITE),
+        "light" to Pair(Color.rgb(242, 244, 249), Color.rgb(25, 30, 45)),
+        "blue" to Pair(Color.rgb(5, 25, 55), Color.WHITE),
+        "purple" to Pair(Color.rgb(35, 15, 55), Color.WHITE),
+        "green" to Pair(Color.rgb(8, 45, 35), Color.WHITE),
+        "orange" to Pair(Color.rgb(65, 30, 8), Color.WHITE)
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,15 +52,27 @@ class MainActivity : Activity() {
         loadWallpaper()
         updateClock()
         loadApps()
+        refreshNotificationCard()
 
         val handler = android.os.Handler(mainLooper)
+
         val clockRunnable = object : Runnable {
             override fun run() {
                 updateClock()
-                handler.postDelayed(this, 1000)
+                refreshNotificationCard()
+                handler.postDelayed(this, 2000)
             }
         }
+
         handler.post(clockRunnable)
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        if (::notificationCard.isInitialized) {
+            refreshNotificationCard()
+        }
     }
 
     private fun createInterface() {
@@ -102,9 +96,7 @@ class MainActivity : Activity() {
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 30, 22, 15)
-            setBackgroundColor(
-                Color.argb(105, 0, 0, 0)
-            )
+            setBackgroundColor(Color.argb(105, 0, 0, 0))
         }
 
         root.addView(
@@ -141,7 +133,6 @@ class MainActivity : Activity() {
         )
 
         top.addView(settings)
-
         content.addView(top)
 
         clock = TextView(this).apply {
@@ -159,18 +150,42 @@ class MainActivity : Activity() {
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(theme.second)
-            setPadding(0, 5, 0, 30)
+            setPadding(0, 5, 0, 20)
         }
 
         content.addView(clock)
         content.addView(date)
+
+        // کادر شناور اعلان‌ها
+
+        notificationCard = TextView(this).apply {
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(15, 14, 15, 14)
+            background = roundedBackground(
+                Color.rgb(25, 28, 38),
+                35
+            )
+
+            setOnClickListener {
+                openNotificationSettings()
+            }
+        }
+
+        content.addView(
+            notificationCard,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, 5, 0, 18)
+            }
+        )
 
         val section = TextView(this).apply {
             text = "برنامه‌های من"
             textSize = 18f
             setTextColor(theme.second)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 15, 0, 15)
+            setPadding(0, 10, 0, 15)
         }
 
         content.addView(section)
@@ -185,11 +200,7 @@ class MainActivity : Activity() {
 
         content.addView(
             scroll,
-            LinearLayout.LayoutParams(
-                -1,
-                0,
-                1f
-            )
+            LinearLayout.LayoutParams(-1, 0, 1f)
         )
 
         val bottom = TextView(this).apply {
@@ -275,14 +286,8 @@ class MainActivity : Activity() {
             }
 
             val icon = ImageView(this).apply {
-                setImageDrawable(
-                    app.loadIcon(packageManager)
-                )
-
-                layoutParams = LinearLayout.LayoutParams(
-                    55,
-                    55
-                )
+                setImageDrawable(app.loadIcon(packageManager))
+                layoutParams = LinearLayout.LayoutParams(55, 55)
             }
 
             val name = TextView(this).apply {
@@ -311,14 +316,67 @@ class MainActivity : Activity() {
 
             row?.addView(
                 item,
-                LinearLayout.LayoutParams(
-                    0,
-                    -2,
-                    1f
-                ).apply {
+                LinearLayout.LayoutParams(0, -2, 1f).apply {
                     setMargins(4, 5, 4, 5)
                 }
             )
+        }
+    }
+
+    private fun refreshNotificationCard() {
+
+        if (!::notificationCard.isInitialized) return
+
+        val enabledListeners = Settings.Secure.getString(
+            contentResolver,
+            "enabled_notification_listeners"
+        )
+
+        val serviceName = ComponentName(
+            this,
+            NotificationService::class.java
+        ).flattenToString()
+
+        val isEnabled = enabledListeners
+            ?.contains(serviceName) == true
+
+        if (!isEnabled) {
+            notificationCard.text =
+                "● اعلان‌ها غیرفعال هستند\nبرای فعال‌سازی لمس کنید"
+            return
+        }
+
+        val title = prefs.getString(
+            "last_notification_title",
+            ""
+        ) ?: ""
+
+        val message = prefs.getString(
+            "last_notification_message",
+            ""
+        ) ?: ""
+
+        if (title.isBlank() && message.isBlank()) {
+            notificationCard.text =
+                "● مرکز اعلان‌ها\nمنتظر دریافت اعلان جدید..."
+        } else {
+            notificationCard.text =
+                "● $title\n$message"
+        }
+    }
+
+    private fun openNotificationSettings() {
+
+        try {
+            startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            )
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "باز کردن تنظیمات اعلان‌ها ممکن نیست",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -327,6 +385,7 @@ class MainActivity : Activity() {
         val options = arrayOf(
             "🎨 انتخاب تم",
             "🖼 تغییر تصویر پس‌زمینه",
+            "🔔 دسترسی اعلان‌ها",
             "🔄 بازنشانی تنظیمات"
         )
 
@@ -340,11 +399,10 @@ class MainActivity : Activity() {
 
                     1 -> chooseWallpaper()
 
-                    2 -> {
-                        prefs.edit()
-                            .clear()
-                            .apply()
+                    2 -> openNotificationSettings()
 
+                    3 -> {
+                        prefs.edit().clear().apply()
                         recreate()
                     }
                 }
@@ -404,14 +462,9 @@ class MainActivity : Activity() {
         resultCode: Int,
         data: Intent?
     ) {
-        super.onActivityResult(
-            requestCode,
-            resultCode,
-            data
-        )
+        super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode == 100 &&
-            resultCode == RESULT_OK) {
+        if (requestCode == 100 && resultCode == RESULT_OK) {
 
             val uri = data?.data ?: return
 
@@ -433,16 +486,11 @@ class MainActivity : Activity() {
 
     private fun loadWallpaper() {
 
-        val saved = prefs.getString(
-            "wallpaper",
-            null
-        )
+        val saved = prefs.getString("wallpaper", null)
 
         if (saved != null) {
             try {
-                wallpaper.setImageURI(
-                    Uri.parse(saved)
-                )
+                wallpaper.setImageURI(Uri.parse(saved))
             } catch (_: Exception) {
             }
         }
