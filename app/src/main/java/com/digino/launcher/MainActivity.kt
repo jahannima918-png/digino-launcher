@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.*
@@ -38,6 +39,8 @@ class MainActivity : Activity() {
 
     private var currentTheme = "dark"
 
+    private val handler = Handler()
+
     private val themes = mapOf(
         "dark" to Pair(Color.rgb(10, 14, 25), Color.WHITE),
         "light" to Pair(Color.rgb(242, 244, 249), Color.rgb(25, 30, 45)),
@@ -58,17 +61,18 @@ class MainActivity : Activity() {
         loadApps()
         refreshNotificationCard()
 
-        val handler = android.os.Handler(mainLooper)
-
-        val clockRunnable = object : Runnable {
-            override fun run() {
-                updateClock()
-                refreshNotificationCard()
-                handler.postDelayed(this, 2000)
-            }
-        }
-
         handler.post(clockRunnable)
+    }
+
+    private val clockRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing) return
+
+            updateClock()
+            refreshNotificationCard()
+
+            handler.postDelayed(this, 2000)
+        }
     }
 
     override fun onResume() {
@@ -77,6 +81,15 @@ class MainActivity : Activity() {
         if (::notificationCard.isInitialized) {
             refreshNotificationCard()
         }
+
+        if (::appContainer.isInitialized) {
+            loadApps()
+        }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(clockRunnable)
+        super.onDestroy()
     }
 
     private fun createInterface() {
@@ -126,6 +139,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(theme.second)
             setPadding(15, 5, 5, 5)
+
             setOnClickListener {
                 showSettings()
             }
@@ -150,16 +164,19 @@ class MainActivity : Activity() {
 
         top.addView(control)
         top.addView(settings)
+
         content.addView(top)
 
         clock = TextView(this).apply {
             textSize = 55f
             gravity = Gravity.CENTER
             setTextColor(theme.second)
+
             typeface = Typeface.create(
                 "sans-serif-light",
                 Typeface.NORMAL
             )
+
             setPadding(0, 35, 0, 0)
         }
 
@@ -180,6 +197,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(15, 14, 15, 14)
+
             background = roundedBackground(
                 Color.rgb(25, 28, 38),
                 35
@@ -207,8 +225,6 @@ class MainActivity : Activity() {
 
         content.addView(section)
 
-        // کادر جست‌وجوی برنامه‌ها
-
         val searchBox = EditText(this).apply {
             hint = "جست‌وجوی برنامه‌ها 🔍"
             textSize = 14f
@@ -216,6 +232,7 @@ class MainActivity : Activity() {
             setPadding(18, 12, 18, 12)
             setTextColor(theme.second)
             setHintTextColor(Color.LTGRAY)
+
             background = roundedBackground(
                 Color.argb(65, 255, 255, 255),
                 25
@@ -253,13 +270,18 @@ class MainActivity : Activity() {
             }
         )
 
-        val scroll = ScrollView(this)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+        }
 
         appContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
 
-        scroll.addView(appContainer)
+        scroll.addView(
+            appContainer,
+            ScrollView.LayoutParams(-1, -1)
+        )
 
         content.addView(
             scroll,
@@ -300,12 +322,17 @@ class MainActivity : Activity() {
         date.text = formatter.format(Date())
     }
 
+    // اتصال صفحه‌بندی برنامه‌ها به صفحه اصلی
+
     private fun loadApps() {
+
+        if (!::appContainer.isInitialized) return
 
         appContainer.removeAllViews()
 
-        val intent = Intent(Intent.ACTION_MAIN)
-        intent.addCategory(Intent.CATEGORY_LAUNCHER)
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
 
         val apps = packageManager
             .queryIntentActivities(intent, 0)
@@ -324,71 +351,38 @@ class MainActivity : Activity() {
                 it.loadLabel(packageManager).toString()
             }
 
-        val theme = themes[currentTheme] ?: themes["dark"]!!
-
-        var row: LinearLayout? = null
-
-        for ((index, app) in apps.withIndex()) {
-
-            if (index % 4 == 0) {
-
-                row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER
-                }
-
-                appContainer.addView(
-                    row,
-                    LinearLayout.LayoutParams(-1, -2)
-                )
-            }
-
-            val item = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(3, 12, 3, 12)
-                background = roundedBackground(
-                    Color.argb(45, 255, 255, 255),
-                    22
-                )
-            }
-
-            val icon = ImageView(this).apply {
-                setImageDrawable(app.loadIcon(packageManager))
-                layoutParams = LinearLayout.LayoutParams(55, 55)
-            }
-
-            val name = TextView(this).apply {
-                text = app.loadLabel(packageManager)
-                textSize = 11f
-                setTextColor(theme.second)
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(2, 7, 2, 0)
-            }
-
-            item.addView(icon)
-            item.addView(name)
-
-            item.setOnClickListener {
-
-                val launchIntent =
-                    packageManager.getLaunchIntentForPackage(
-                        app.activityInfo.packageName
-                    )
-
-                launchIntent?.let {
-                    startActivity(it)
-                }
-            }
-
-            row?.addView(
-                item,
-                LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    setMargins(4, 5, 4, 5)
-                }
-            )
+        val packages = apps.map {
+            it.activityInfo.packageName
         }
+
+        val homeLayout = HomeLayout.create(
+            this,
+            packages
+        ) { packageName ->
+
+            val launchIntent =
+                packageManager.getLaunchIntentForPackage(packageName)
+
+            if (launchIntent != null) {
+                try {
+                    startActivity(launchIntent)
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        this,
+                        "اجرای برنامه ممکن نیست",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
+        appContainer.addView(
+            homeLayout,
+            LinearLayout.LayoutParams(
+                -1,
+                -1
+            )
+        )
     }
 
     private fun refreshNotificationCard() {
@@ -465,6 +459,7 @@ class MainActivity : Activity() {
                     0 -> showThemes()
                     1 -> chooseWallpaper()
                     2 -> openNotificationSettings()
+
                     3 -> {
                         prefs.edit().clear().apply()
                         recreate()
@@ -521,6 +516,7 @@ class MainActivity : Activity() {
         startActivityForResult(intent, 100)
     }
 
+    @Deprecated("Deprecated in Android")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
