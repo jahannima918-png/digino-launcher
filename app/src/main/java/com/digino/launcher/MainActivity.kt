@@ -18,8 +18,7 @@ import android.text.Editable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import android.icu.util.PersianCalendar
-
+import java.util.Calendar
 class MainActivity : Activity() {
 
     private lateinit var root: FrameLayout
