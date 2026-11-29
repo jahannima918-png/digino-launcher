@@ -166,8 +166,8 @@ content.addView(top)
         }
 
         content.addView(clock)
-        content.addView(date)
-
+        content.addView(date)   
+content.addView(HomeWidgets.create(this))
         // کادر شناور اعلان‌ها
 
         notificationCard = TextView(this).apply {
