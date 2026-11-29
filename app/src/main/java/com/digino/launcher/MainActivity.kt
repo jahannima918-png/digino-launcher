@@ -12,6 +12,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.*
+import android.text.TextWatcher
+import android.text.Editable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,6 +29,8 @@ class MainActivity : Activity() {
     private lateinit var date: TextView
     private lateinit var appContainer: LinearLayout
     private lateinit var notificationCard: TextView
+
+    private var searchQuery = ""
 
     private val prefs by lazy {
         getSharedPreferences("launcher_settings", MODE_PRIVATE)
@@ -131,21 +135,22 @@ class MainActivity : Activity() {
             title,
             LinearLayout.LayoutParams(0, -2, 1f)
         )
-val control = TextView(this).apply {
-    text = "☷"
-    textSize = 27f
-    gravity = Gravity.CENTER
-    setTextColor(theme.second)
-    setPadding(12, 5, 12, 5)
 
-    setOnClickListener {
-        ControlCenter.show(this@MainActivity)
-    }
-}
+        val control = TextView(this).apply {
+            text = "☷"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(theme.second)
+            setPadding(12, 5, 12, 5)
 
-top.addView(control)
-top.addView(settings)
-content.addView(top)
+            setOnClickListener {
+                ControlCenter.show(this@MainActivity)
+            }
+        }
+
+        top.addView(control)
+        top.addView(settings)
+        content.addView(top)
 
         clock = TextView(this).apply {
             textSize = 55f
@@ -166,9 +171,9 @@ content.addView(top)
         }
 
         content.addView(clock)
-        content.addView(date)   
-content.addView(HomeWidgets.create(this))
-        // کادر شناور اعلان‌ها
+        content.addView(date)
+
+        content.addView(HomeWidgets.create(this))
 
         notificationCard = TextView(this).apply {
             textSize = 13f
@@ -201,6 +206,52 @@ content.addView(HomeWidgets.create(this))
         }
 
         content.addView(section)
+
+        // کادر جست‌وجوی برنامه‌ها
+
+        val searchBox = EditText(this).apply {
+            hint = "جست‌وجوی برنامه‌ها 🔍"
+            textSize = 14f
+            setSingleLine(true)
+            setPadding(18, 12, 18, 12)
+            setTextColor(theme.second)
+            setHintTextColor(Color.LTGRAY)
+            background = roundedBackground(
+                Color.argb(65, 255, 255, 255),
+                25
+            )
+
+            addTextChangedListener(object : TextWatcher {
+
+                override fun beforeTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    count: Int,
+                    after: Int
+                ) {}
+
+                override fun onTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    before: Int,
+                    count: Int
+                ) {
+                    searchQuery = s?.toString() ?: ""
+                    loadApps()
+                }
+
+                override fun afterTextChanged(
+                    s: Editable?
+                ) {}
+            })
+        }
+
+        content.addView(
+            searchBox,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, 0, 0, 12)
+            }
+        )
 
         val scroll = ScrollView(this)
 
@@ -263,6 +314,11 @@ content.addView(HomeWidgets.create(this))
             }
             .distinctBy {
                 it.activityInfo.packageName
+            }
+            .filter {
+                it.loadLabel(packageManager)
+                    .toString()
+                    .contains(searchQuery, ignoreCase = true)
             }
             .sortedBy {
                 it.loadLabel(packageManager).toString()
@@ -406,13 +462,9 @@ content.addView(HomeWidgets.create(this))
             .setItems(options) { _, which ->
 
                 when (which) {
-
                     0 -> showThemes()
-
                     1 -> chooseWallpaper()
-
                     2 -> openNotificationSettings()
-
                     3 -> {
                         prefs.edit().clear().apply()
                         recreate()
