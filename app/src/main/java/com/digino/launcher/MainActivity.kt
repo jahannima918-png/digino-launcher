@@ -11,7 +11,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.provider.Settings
+import android.os.BatteryManager
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.*
 import android.text.TextWatcher
 import android.text.Editable
@@ -19,552 +21,686 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.Calendar
+
 class MainActivity : Activity() {
 
-    private lateinit var root: FrameLayout
-    private lateinit var content: LinearLayout
-    private lateinit var wallpaper: ImageView
+private lateinit var root: FrameLayout
+private lateinit var content: LinearLayout
+private lateinit var wallpaper: ImageView
 
-    private lateinit var clock: TextView
-    private lateinit var date: TextView
-    private lateinit var appContainer: LinearLayout
-    private lateinit var notificationCard: TextView
+private lateinit var clock: TextView
+private lateinit var date: TextView
+private lateinit var appContainer: LinearLayout
+private lateinit var notificationCard: TextView
 
-    private var searchQuery = ""
+private var searchQuery = ""
 
-    private val prefs by lazy {
-        getSharedPreferences("launcher_settings", MODE_PRIVATE)
+private val prefs by lazy {
+    getSharedPreferences("launcher_settings", MODE_PRIVATE)
+}
+
+private var currentTheme = "dark"
+
+private val handler = Handler()
+
+private val themes = mapOf(
+    "dark" to Pair(Color.rgb(10, 14, 25), Color.WHITE),
+    "light" to Pair(Color.rgb(242, 244, 249), Color.rgb(25, 30, 45)),
+    "blue" to Pair(Color.rgb(5, 25, 55), Color.WHITE),
+    "purple" to Pair(Color.rgb(35, 15, 55), Color.WHITE),
+    "green" to Pair(Color.rgb(8, 45, 35), Color.WHITE),
+    "orange" to Pair(Color.rgb(65, 30, 8), Color.WHITE)
+)
+
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+
+    currentTheme = prefs.getString("theme", "dark") ?: "dark"
+
+    createInterface()
+    loadWallpaper()
+    updateClock()
+    loadApps()
+    refreshNotificationCard()
+    DynamicIsland.refresh(this)
+
+    handler.post(clockRunnable)
+}
+
+private val clockRunnable = object : Runnable {
+    override fun run() {
+        if (isFinishing) return
+
+        updateClock()
+        refreshNotificationCard()
+        DynamicIsland.refresh(this@MainActivity)
+
+        handler.postDelayed(this, 2000)
+    }
+}
+
+override fun onResume() {
+    super.onResume()
+
+    DynamicIsland.refresh(this)
+
+    if (::notificationCard.isInitialized) {
+        refreshNotificationCard()
     }
 
-    private var currentTheme = "dark"
+    if (::appContainer.isInitialized) {
+        loadApps()
+    }
+}
 
-    private val handler = Handler()
+override fun onDestroy() {
+    handler.removeCallbacks(clockRunnable)
+    super.onDestroy()
+}
 
-    private val themes = mapOf(
-        "dark" to Pair(Color.rgb(10, 14, 25), Color.WHITE),
-        "light" to Pair(Color.rgb(242, 244, 249), Color.rgb(25, 30, 45)),
-        "blue" to Pair(Color.rgb(5, 25, 55), Color.WHITE),
-        "purple" to Pair(Color.rgb(35, 15, 55), Color.WHITE),
-        "green" to Pair(Color.rgb(8, 45, 35), Color.WHITE),
-        "orange" to Pair(Color.rgb(65, 30, 8), Color.WHITE)
+private fun createInterface() {
+
+    val theme = themes[currentTheme] ?: themes["dark"]!!
+
+    window.statusBarColor = theme.first
+    window.navigationBarColor = theme.first
+
+    root = FrameLayout(this)
+
+    wallpaper = ImageView(this).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+    }
+
+    root.addView(
+        wallpaper,
+        FrameLayout.LayoutParams(-1, -1)
     )
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        currentTheme = prefs.getString("theme", "dark") ?: "dark"
-
-        createInterface()
-        loadWallpaper()
-        updateClock()
-        loadApps()
-        refreshNotificationCard()
-        DynamicIsland.refresh(this)
-
-        handler.post(clockRunnable)
+    content = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(22, 30, 22, 15)
+        setBackgroundColor(Color.argb(105, 0, 0, 0))
     }
 
-    private val clockRunnable = object : Runnable {
-        override fun run() {
-            if (isFinishing) return
+    root.addView(
+        content,
+        FrameLayout.LayoutParams(-1, -1)
+    )
 
-            updateClock()
-            refreshNotificationCard()
-            DynamicIsland.refresh(this@MainActivity)
+    val top = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
 
-            handler.postDelayed(this, 2000)
+    val title = TextView(this).apply {
+        text = "HOME"
+        textSize = 17f
+        setTextColor(theme.second)
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    val settings = TextView(this).apply {
+        text = "⚙"
+        textSize = 27f
+        gravity = Gravity.CENTER
+        setTextColor(theme.second)
+        setPadding(15, 5, 5, 5)
+
+        setOnClickListener {
+            showSettings()
         }
     }
 
-    override fun onResume() {
-        super.onResume()
+    top.addView(
+        title,
+        LinearLayout.LayoutParams(0, -2, 1f)
+    )
 
-        DynamicIsland.refresh(this)
+    val control = TextView(this).apply {
+        text = "☷"
+        textSize = 27f
+        gravity = Gravity.CENTER
+        setTextColor(theme.second)
+        setPadding(12, 5, 12, 5)
 
-        if (::notificationCard.isInitialized) {
-            refreshNotificationCard()
-        }
-
-        if (::appContainer.isInitialized) {
-            loadApps()
+        setOnClickListener {
+            ControlCenter.show(this@MainActivity)
         }
     }
 
-    override fun onDestroy() {
-        handler.removeCallbacks(clockRunnable)
-        super.onDestroy()
+    top.addView(control)
+    top.addView(settings)
+
+    content.addView(top)
+
+    clock = TextView(this).apply {
+        textSize = 55f
+        gravity = Gravity.CENTER
+        setTextColor(theme.second)
+        typeface = Typeface.create(
+            "sans-serif-light",
+            Typeface.NORMAL
+        )
+        setPadding(0, 35, 0, 0)
     }
 
-    private fun createInterface() {
+    date = TextView(this).apply {
+        textSize = 15f
+        gravity = Gravity.CENTER
+        setTextColor(theme.second)
+        setPadding(0, 5, 0, 20)
+    }
 
-        val theme = themes[currentTheme] ?: themes["dark"]!!
+    content.addView(clock)
+    content.addView(date)
 
-        window.statusBarColor = theme.first
-        window.navigationBarColor = theme.first
+    content.addView(createHomeWidgets())
 
-        root = FrameLayout(this)
+    notificationCard = TextView(this).apply {
+        textSize = 13f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        setPadding(15, 14, 15, 14)
 
-        wallpaper = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-        }
-
-        root.addView(
-            wallpaper,
-            FrameLayout.LayoutParams(-1, -1)
+        background = roundedBackground(
+            Color.rgb(25, 28, 38),
+            35
         )
 
-        content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(22, 30, 22, 15)
-            setBackgroundColor(Color.argb(105, 0, 0, 0))
+        setOnClickListener {
+            openNotificationSettings()
         }
+    }
 
-        root.addView(
-            content,
-            FrameLayout.LayoutParams(-1, -1)
+    content.addView(
+        notificationCard,
+        LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(0, 5, 0, 18)
+        }
+    )
+
+    val section = TextView(this).apply {
+        text = "برنامه‌های من"
+        textSize = 18f
+        setTextColor(theme.second)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(0, 10, 0, 15)
+    }
+
+    content.addView(section)
+
+    val searchBox = EditText(this).apply {
+        hint = "جست‌وجوی برنامه‌ها 🔍"
+        textSize = 14f
+        setSingleLine(true)
+        setPadding(18, 12, 18, 12)
+        setTextColor(theme.second)
+        setHintTextColor(Color.LTGRAY)
+
+        background = roundedBackground(
+            Color.argb(65, 255, 255, 255),
+            25
         )
 
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        addTextChangedListener(object : TextWatcher {
 
-        val title = TextView(this).apply {
-            text = "HOME"
-            textSize = 17f
-            setTextColor(theme.second)
-            typeface = Typeface.DEFAULT_BOLD
-        }
+            override fun beforeTextChanged(
+                s: CharSequence?,
+                start: Int,
+                count: Int,
+                after: Int
+            ) {}
 
-        val settings = TextView(this).apply {
-            text = "⚙"
-            textSize = 27f
-            gravity = Gravity.CENTER
-            setTextColor(theme.second)
-            setPadding(15, 5, 5, 5)
-
-            setOnClickListener {
-                showSettings()
+            override fun onTextChanged(
+                s: CharSequence?,
+                start: Int,
+                before: Int,
+                count: Int
+            ) {
+                searchQuery = s?.toString() ?: ""
+                loadApps()
             }
+
+            override fun afterTextChanged(s: Editable?) {}
+        })
+    }
+
+    content.addView(
+        searchBox,
+        LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(0, 0, 0, 12)
         }
+    )
 
-        top.addView(
-            title,
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
+    val scroll = ScrollView(this).apply {
+        isFillViewport = true
+    }
 
-        val control = TextView(this).apply {
-            text = "☷"
-            textSize = 27f
-            gravity = Gravity.CENTER
-            setTextColor(theme.second)
-            setPadding(12, 5, 12, 5)
+    appContainer = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
 
-            setOnClickListener {
-                ControlCenter.show(this@MainActivity)
-            }
-        }
+    scroll.addView(
+        appContainer,
+        ViewGroup.LayoutParams(-1, -1)
+    )
 
-        top.addView(control)
-        top.addView(settings)
+    content.addView(
+        scroll,
+        LinearLayout.LayoutParams(-1, 0, 1f)
+    )
 
-        content.addView(top)
+    val bottom = TextView(this).apply {
+        text = "HOME  •  PERSONAL SPACE"
+        textSize = 11f
+        gravity = Gravity.CENTER
+        setTextColor(theme.second)
+        setPadding(0, 15, 0, 10)
+    }
 
-        clock = TextView(this).apply {
-            textSize = 55f
-            gravity = Gravity.CENTER
-            setTextColor(theme.second)
+    content.addView(bottom)
 
-            typeface = Typeface.create(
-                "sans-serif-light",
-                Typeface.NORMAL
-            )
+    root.addView(DynamicIsland.create(this))
 
-            setPadding(0, 35, 0, 0)
-        }
+    setContentView(root)
+}
 
-        date = TextView(this).apply {
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(theme.second)
-            setPadding(0, 5, 0, 20)
-        }
+private fun createHomeWidgets(): LinearLayout {
 
-        content.addView(clock)
-        content.addView(date)
+    val container = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+    }
 
-        content.addView(HomeWidgets.create(this))
+    val batteryManager =
+        getSystemService(BATTERY_SERVICE) as BatteryManager
 
-        notificationCard = TextView(this).apply {
-            textSize = 13f
+    val battery = batteryManager.getIntProperty(
+        BatteryManager.BATTERY_PROPERTY_CAPACITY
+    )
+
+    fun createCard(
+        title: String,
+        value: String,
+        action: () -> Unit
+    ): TextView {
+
+        return TextView(this).apply {
+            text = "$title\n$value"
+            textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(15, 14, 15, 14)
-
-            background = roundedBackground(
-                Color.rgb(25, 28, 38),
-                35
-            )
-
-            setOnClickListener {
-                openNotificationSettings()
-            }
-        }
-
-        content.addView(
-            notificationCard,
-            LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(0, 5, 0, 18)
-            }
-        )
-
-        val section = TextView(this).apply {
-            text = "برنامه‌های من"
-            textSize = 18f
-            setTextColor(theme.second)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 10, 0, 15)
-        }
-
-        content.addView(section)
-
-        val searchBox = EditText(this).apply {
-            hint = "جست‌وجوی برنامه‌ها 🔍"
-            textSize = 14f
-            setSingleLine(true)
-            setPadding(18, 12, 18, 12)
-            setTextColor(theme.second)
-            setHintTextColor(Color.LTGRAY)
+            setPadding(5, 15, 5, 15)
 
             background = roundedBackground(
-                Color.argb(65, 255, 255, 255),
+                Color.argb(150, 45, 55, 75),
                 25
             )
 
-            addTextChangedListener(object : TextWatcher {
-
-                override fun beforeTextChanged(
-                    s: CharSequence?,
-                    start: Int,
-                    count: Int,
-                    after: Int
-                ) {}
-
-                override fun onTextChanged(
-                    s: CharSequence?,
-                    start: Int,
-                    before: Int,
-                    count: Int
-                ) {
-                    searchQuery = s?.toString() ?: ""
-                    loadApps()
-                }
-
-                override fun afterTextChanged(
-                    s: Editable?
-                ) {}
-            })
-        }
-
-        content.addView(
-            searchBox,
-            LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(0, 0, 0, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                85,
+                1f
+            ).apply {
+                setMargins(4, 8, 4, 8)
             }
-        )
 
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
+            setOnClickListener {
+                action()
+            }
         }
-
-        appContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        scroll.addView(
-            appContainer,
-            ScrollView.LayoutParams(-1, -1)
-        )
-
-        content.addView(
-            scroll,
-            LinearLayout.LayoutParams(-1, 0, 1f)
-        )
-
-        val bottom = TextView(this).apply {
-            text = "HOME  •  PERSONAL SPACE"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(theme.second)
-            setPadding(0, 15, 0, 10)
-        }
-
-        content.addView(bottom)
-
-        // نمایش Dynamic Island
-        root.addView(DynamicIsland.create(this))
-
-        setContentView(root)
     }
 
-    private fun updateClock() {
+    container.addView(
+        createCard("🔋 باتری", "$battery٪") {}
+    )
 
-        val time = SimpleDateFormat(
-            "HH:mm",
-            Locale.getDefault()
-        )
+    container.addView(
+        createCard("🌤 آب‌وهوا", "مشاهده وضعیت") {
+            openCategory("android.intent.category.APP_WEATHER")
+        }
+    )
 
-        clock.text = time.format(Date())
+    container.addView(
+        createCard("🎵 موسیقی", "پخش موسیقی") {
+            openCategory("android.intent.category.APP_MUSIC")
+        }
+    )
 
-        val calendar = PersianCalendar()
+    return container
+}
 
-        val formatter = android.icu.text.SimpleDateFormat(
-            "EEEE، d MMMM yyyy",
-            Locale("fa", "IR")
-        )
+private fun openCategory(category: String) {
 
-        formatter.calendar = calendar
-
-        date.text = formatter.format(Date())
+    val intent = Intent(Intent.ACTION_MAIN).apply {
+        addCategory(category)
     }
 
-    private fun loadApps() {
-
-        if (!::appContainer.isInitialized) return
-
-        appContainer.removeAllViews()
-
-        val intent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-        }
-
-        val apps = packageManager
-            .queryIntentActivities(intent, 0)
-            .filter {
-                it.activityInfo.packageName != packageName
-            }
-            .distinctBy {
-                it.activityInfo.packageName
-            }
-            .filter {
-                it.loadLabel(packageManager)
-                    .toString()
-                    .contains(searchQuery, ignoreCase = true)
-            }
-            .sortedBy {
-                it.loadLabel(packageManager).toString()
-            }
-
-        val packages = apps.map {
-            it.activityInfo.packageName
-        }
-
-        val homeLayout = HomeLayout.create(
-            this,
-            packages
-        ) { packageName ->
-
-            val launchIntent =
-                packageManager.getLaunchIntentForPackage(packageName)
-
-            if (launchIntent != null) {
-                try {
-                    startActivity(launchIntent)
-                } catch (_: Exception) {
-                    Toast.makeText(
-                        this,
-                        "اجرای برنامه ممکن نیست",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
-
-        appContainer.addView(
-            homeLayout,
-            LinearLayout.LayoutParams(-1, -1)
-        )
-    }
-
-    private fun refreshNotificationCard() {
-
-        if (!::notificationCard.isInitialized) return
-
-        val enabledListeners = Settings.Secure.getString(
-            contentResolver,
-            "enabled_notification_listeners"
-        )
-
-        val serviceName = ComponentName(
-            this,
-            NotificationService::class.java
-        ).flattenToString()
-
-        val isEnabled = enabledListeners
-            ?.contains(serviceName) == true
-
-        if (!isEnabled) {
-            notificationCard.text =
-                "● اعلان‌ها غیرفعال هستند\nبرای فعال‌سازی لمس کنید"
-            return
-        }
-
-        val title = prefs.getString(
-            "last_notification_title",
-            ""
-        ) ?: ""
-
-        val message = prefs.getString(
-            "last_notification_message",
-            ""
-        ) ?: ""
-
-        if (title.isBlank() && message.isBlank()) {
-            notificationCard.text =
-                "● مرکز اعلان‌ها\nمنتظر دریافت اعلان جدید..."
+    try {
+        if (intent.resolveActivity(packageManager) != null) {
+            startActivity(intent)
         } else {
-            notificationCard.text =
-                "● $title\n$message"
-        }
-    }
-
-    private fun openNotificationSettings() {
-
-        try {
-            startActivity(
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            )
-        } catch (_: Exception) {
             Toast.makeText(
                 this,
-                "باز کردن تنظیمات اعلان‌ها ممکن نیست",
+                "برنامه‌ای برای این بخش پیدا نشد",
                 Toast.LENGTH_SHORT
             ).show()
         }
+    } catch (_: Exception) {
+        Toast.makeText(
+            this,
+            "امکان باز کردن برنامه وجود ندارد",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+}
+
+private fun updateClock() {
+
+    val now = Calendar.getInstance()
+
+    clock.text = SimpleDateFormat(
+        "HH:mm",
+        Locale.getDefault()
+    ).format(Date())
+
+    val gy = now.get(Calendar.YEAR)
+    val gm = now.get(Calendar.MONTH) + 1
+    val gd = now.get(Calendar.DAY_OF_MONTH)
+
+    val gDays = intArrayOf(
+        0, 31, 59, 90, 120, 151,
+        181, 212, 243, 273, 304, 334
+    )
+
+    val gy2 = if (gm > 2) gy + 1 else gy
+
+    var days = 355666 +
+        365 * gy +
+        (gy2 + 3) / 4 -
+        (gy2 + 99) / 100 +
+        (gy2 + 399) / 400 +
+        gd + gDays[gm - 1]
+
+    var jy = -1595 + 33 * (days / 12053)
+    days %= 12053
+
+    jy += 4 * (days / 1461)
+    days %= 1461
+
+    if (days > 365) {
+        jy += (days - 1) / 365
+        days = (days - 1) % 365
     }
 
-    private fun showSettings() {
+    val jm: Int
+    val jd: Int
 
-        val options = arrayOf(
-            "🎨 انتخاب تم",
-            "🖼 تغییر تصویر پس‌زمینه",
-            "🔔 دسترسی اعلان‌ها",
-            "🔄 بازنشانی تنظیمات"
+    if (days < 186) {
+        jm = 1 + (days / 31)
+        jd = 1 + (days % 31)
+    } else {
+        jm = 7 + ((days - 186) / 30)
+        jd = 1 + ((days - 186) % 30)
+    }
+
+    val months = arrayOf(
+        "فروردین", "اردیبهشت", "خرداد",
+        "تیر", "مرداد", "شهریور",
+        "مهر", "آبان", "آذر",
+        "دی", "بهمن", "اسفند"
+    )
+
+    val weekdays = arrayOf(
+        "یکشنبه", "دوشنبه", "سه‌شنبه",
+        "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"
+    )
+
+    val weekday =
+        weekdays[now.get(Calendar.DAY_OF_WEEK) - 1]
+
+    date.text = "$weekday، $jd ${months[jm - 1]} $jy"
+}
+
+private fun loadApps() {
+
+    if (!::appContainer.isInitialized) return
+
+    appContainer.removeAllViews()
+
+    val intent = Intent(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_LAUNCHER)
+    }
+
+    val apps = packageManager
+        .queryIntentActivities(intent, 0)
+        .filter {
+            it.activityInfo.packageName != packageName
+        }
+        .distinctBy {
+            it.activityInfo.packageName
+        }
+        .filter {
+            it.loadLabel(packageManager)
+                .toString()
+                .contains(searchQuery, ignoreCase = true)
+        }
+        .sortedBy {
+            it.loadLabel(packageManager).toString()
+        }
+
+    val packages = apps.map {
+        it.activityInfo.packageName
+    }
+
+    val homeLayout = HomeLayout.create(
+        this,
+        packages
+    ) { appPackage ->
+
+        val launchIntent =
+            packageManager.getLaunchIntentForPackage(appPackage)
+
+        if (launchIntent != null) {
+            try {
+                startActivity(launchIntent)
+            } catch (_: Exception) {
+                Toast.makeText(
+                    this,
+                    "اجرای برنامه ممکن نیست",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    appContainer.addView(
+        homeLayout,
+        LinearLayout.LayoutParams(-1, -1)
+    )
+}
+
+private fun refreshNotificationCard() {
+
+    if (!::notificationCard.isInitialized) return
+
+    val enabledListeners = Settings.Secure.getString(
+        contentResolver,
+        "enabled_notification_listeners"
+    )
+
+    val serviceName = ComponentName(
+        this,
+        NotificationService::class.java
+    ).flattenToString()
+
+    val isEnabled = enabledListeners
+        ?.contains(serviceName) == true
+
+    if (!isEnabled) {
+        notificationCard.text =
+            "● اعلان‌ها غیرفعال هستند\nبرای فعال‌سازی لمس کنید"
+        return
+    }
+
+    val title = prefs.getString(
+        "last_notification_title",
+        ""
+    ) ?: ""
+
+    val message = prefs.getString(
+        "last_notification_message",
+        ""
+    ) ?: ""
+
+    if (title.isBlank() && message.isBlank()) {
+        notificationCard.text =
+            "● مرکز اعلان‌ها\nمنتظر دریافت اعلان جدید..."
+    } else {
+        notificationCard.text =
+            "● $title\n$message"
+    }
+}
+
+private fun openNotificationSettings() {
+
+    try {
+        startActivity(
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         )
+    } catch (_: Exception) {
+        Toast.makeText(
+            this,
+            "باز کردن تنظیمات اعلان‌ها ممکن نیست",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+}
 
-        AlertDialog.Builder(this)
-            .setTitle("شخصی‌سازی")
-            .setItems(options) { _, which ->
+private fun showSettings() {
 
-                when (which) {
-                    0 -> showThemes()
-                    1 -> chooseWallpaper()
-                    2 -> openNotificationSettings()
+    val options = arrayOf(
+        "🎨 انتخاب تم",
+        "🖼 تغییر تصویر پس‌زمینه",
+        "🔔 دسترسی اعلان‌ها",
+        "🔄 بازنشانی تنظیمات"
+    )
 
-                    3 -> {
-                        prefs.edit().clear().apply()
-                        recreate()
-                    }
+    AlertDialog.Builder(this)
+        .setTitle("شخصی‌سازی")
+        .setItems(options) { _, which ->
+
+            when (which) {
+                0 -> showThemes()
+                1 -> chooseWallpaper()
+                2 -> openNotificationSettings()
+
+                3 -> {
+                    prefs.edit().clear().apply()
+                    recreate()
                 }
             }
-            .show()
-    }
-
-    private fun showThemes() {
-
-        val names = arrayOf(
-            "Dark - دارک",
-            "Light - لایت",
-            "Blue - آبی",
-            "Purple - بنفش",
-            "Green - سبز",
-            "Orange - نارنجی"
-        )
-
-        val keys = arrayOf(
-            "dark",
-            "light",
-            "blue",
-            "purple",
-            "green",
-            "orange"
-        )
-
-        AlertDialog.Builder(this)
-            .setTitle("انتخاب پوسته")
-            .setItems(names) { _, which ->
-
-                currentTheme = keys[which]
-
-                prefs.edit()
-                    .putString("theme", currentTheme)
-                    .apply()
-
-                recreate()
-            }
-            .show()
-    }
-
-    private fun chooseWallpaper() {
-
-        val intent = Intent(
-            Intent.ACTION_OPEN_DOCUMENT
-        ).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
         }
+        .show()
+}
 
-        startActivityForResult(intent, 100)
-    }
+private fun showThemes() {
 
-    @Deprecated("Deprecated in Android")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(requestCode, resultCode, data)
+    val names = arrayOf(
+        "Dark - دارک",
+        "Light - لایت",
+        "Blue - آبی",
+        "Purple - بنفش",
+        "Green - سبز",
+        "Orange - نارنجی"
+    )
 
-        if (requestCode == 100 && resultCode == RESULT_OK) {
+    val keys = arrayOf(
+        "dark",
+        "light",
+        "blue",
+        "purple",
+        "green",
+        "orange"
+    )
 
-            val uri = data?.data ?: return
+    AlertDialog.Builder(this)
+        .setTitle("انتخاب پوسته")
+        .setItems(names) { _, which ->
 
-            try {
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {
-            }
+            currentTheme = keys[which]
 
             prefs.edit()
-                .putString("wallpaper", uri.toString())
+                .putString("theme", currentTheme)
                 .apply()
 
-            loadWallpaper()
+            recreate()
         }
+        .show()
+}
+
+private fun chooseWallpaper() {
+
+    val intent = Intent(
+        Intent.ACTION_OPEN_DOCUMENT
+    ).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "image/*"
     }
 
-    private fun loadWallpaper() {
+    startActivityForResult(intent, 100)
+}
 
-        val saved = prefs.getString("wallpaper", null)
+@Deprecated("Deprecated in Android")
+override fun onActivityResult(
+    requestCode: Int,
+    resultCode: Int,
+    data: Intent?
+) {
+    super.onActivityResult(requestCode, resultCode, data)
 
-        if (saved != null) {
-            try {
-                wallpaper.setImageURI(Uri.parse(saved))
-            } catch (_: Exception) {
-            }
+    if (requestCode == 100 && resultCode == RESULT_OK) {
+
+        val uri = data?.data ?: return
+
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+        }
+
+        prefs.edit()
+            .putString("wallpaper", uri.toString())
+            .apply()
+
+        loadWallpaper()
+    }
+}
+
+private fun loadWallpaper() {
+
+    val saved = prefs.getString("wallpaper", null)
+
+    if (saved != null) {
+        try {
+            wallpaper.setImageURI(Uri.parse(saved))
+        } catch (_: Exception) {
         }
     }
+}
 
-    private fun roundedBackground(
-        color: Int,
-        radius: Int
-    ): GradientDrawable {
+private fun roundedBackground(
+    color: Int,
+    radius: Int
+): GradientDrawable {
 
-        return GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = radius.toFloat()
-        }
+    return GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius.toFloat()
     }
+}
+
 }
