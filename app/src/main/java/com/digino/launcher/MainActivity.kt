@@ -131,9 +131,21 @@ class MainActivity : Activity() {
             title,
             LinearLayout.LayoutParams(0, -2, 1f)
         )
+val control = TextView(this).apply {
+    text = "☷"
+    textSize = 27f
+    gravity = Gravity.CENTER
+    setTextColor(theme.second)
+    setPadding(12, 5, 12, 5)
 
-        top.addView(settings)
-        content.addView(top)
+    setOnClickListener {
+        ControlCenter.show(this@MainActivity)
+    }
+}
+
+top.addView(control)
+top.addView(settings)
+content.addView(top)
 
         clock = TextView(this).apply {
             textSize = 55f
