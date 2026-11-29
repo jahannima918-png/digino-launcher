@@ -298,6 +298,11 @@ class MainActivity : Activity() {
 
         content.addView(bottom)
 
+        // اتصال Dynamic Island به صفحه اصلی
+        root.addView(
+            DynamicIsland.create(this)
+        )
+
         setContentView(root)
     }
 
@@ -321,8 +326,6 @@ class MainActivity : Activity() {
 
         date.text = formatter.format(Date())
     }
-
-    // اتصال صفحه‌بندی برنامه‌ها به صفحه اصلی
 
     private fun loadApps() {
 
@@ -378,10 +381,7 @@ class MainActivity : Activity() {
 
         appContainer.addView(
             homeLayout,
-            LinearLayout.LayoutParams(
-                -1,
-                -1
-            )
+            LinearLayout.LayoutParams(-1, -1)
         )
     }
 
