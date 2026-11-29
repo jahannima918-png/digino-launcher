@@ -60,6 +60,7 @@ class MainActivity : Activity() {
         updateClock()
         loadApps()
         refreshNotificationCard()
+        DynamicIsland.refresh(this)
 
         handler.post(clockRunnable)
     }
@@ -70,6 +71,7 @@ class MainActivity : Activity() {
 
             updateClock()
             refreshNotificationCard()
+            DynamicIsland.refresh(this@MainActivity)
 
             handler.postDelayed(this, 2000)
         }
@@ -77,6 +79,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+
+        DynamicIsland.refresh(this)
 
         if (::notificationCard.isInitialized) {
             refreshNotificationCard()
@@ -298,10 +302,8 @@ class MainActivity : Activity() {
 
         content.addView(bottom)
 
-        // اتصال Dynamic Island به صفحه اصلی
-        root.addView(
-            DynamicIsland.create(this)
-        )
+        // نمایش Dynamic Island
+        root.addView(DynamicIsland.create(this))
 
         setContentView(root)
     }
